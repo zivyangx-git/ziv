@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14101c">
+<title>2D 탐험 - 첫 화면</title>
+<style>
+  :root {
+    --ink: #2b2433;
+    --panel: rgba(28, 22, 38, 0.82);
+    --panel-line: rgba(255, 255, 255, 0.12);
+    --accent: #ffd76e;
+    --text: #f3ecff;
+    --muted: #b6a9cf;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: #14101c;
+    color: var(--text);
+    font-family: 'Trebuchet MS', system-ui, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #stage {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    display: grid;
+    place-items: center;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    touch-action: none;
+    background: #2a2d33;   /* 맵 바깥 여백(도시 밤거리 느낌) */
+  }
+
+  /* HUD — 투명 배경, 상단 한 줄 */
+  .hud {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: transparent;
+    pointer-events: none;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.6), 0 0 2px rgba(0,0,0,0.5);
+  }
+
+  .hud h1 {
+    font-size: 15px;
+    letter-spacing: 0.5px;
+    color: var(--accent);
+    margin: 0;
+  }
+
+  .hud .coords {
+    font-size: 13px;
+    color: #f3ecff;
+  }
+
+  .hud .hearts {
+    font-size: 15px;
+    letter-spacing: 2px;
+    margin-left: auto;   /* 하트는 줄 오른쪽 끝으로 */
+  }
+
+  /* 좁은 화면에서는 좌표 숨겨 한 줄 유지 */
+  @media (max-width: 540px) {
+    .hud #coords { display: none; }
+    .hud { gap: 12px; }
+  }
+
+  /* 게임오버 오버레이 */
+  #gameover {
+    position: absolute;
+    inset: 0;
+    display: none;
+    place-items: center;
+    background: rgba(12, 8, 18, 0.72);
+    backdrop-filter: blur(3px);
+    z-index: 10;
+  }
+  #gameover.show { display: grid; }
+  #gameover .card {
+    text-align: center;
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    border-radius: 18px;
+    padding: 32px 40px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+  #gameover h2 {
+    font-size: 30px;
+    color: #ff6b7d;
+    margin-bottom: 8px;
+    letter-spacing: 1px;
+  }
+  #gameover p { color: var(--muted); margin-bottom: 20px; font-size: 14px; }
+  #gameover button {
+    font: inherit;
+    font-size: 15px;
+    color: #14101c;
+    background: var(--accent);
+    border: none;
+    border-radius: 10px;
+    padding: 11px 26px;
+    cursor: pointer;
+    font-weight: bold;
+    transition: transform 0.1s ease, filter 0.1s ease;
+  }
+  #gameover button:hover { filter: brightness(1.05); transform: translateY(-1px); }
+  #gameover button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+  .help {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--panel);
+    border: 1px solid var(--panel-line);
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 13px;
+    color: var(--muted);
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    backdrop-filter: blur(6px);
+  }
+
+  kbd {
+    display: inline-block;
+    min-width: 22px;
+    text-align: center;
+    padding: 2px 6px;
+    margin: 0 1px;
+    background: #2c2438;
+    border: 1px solid #463a5c;
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--text);
+  }
+  /* ── 모바일 터치 컨트롤 ── */
+  .touch-controls {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;       /* 컨트롤 외 영역은 게임이 받음 */
+    display: none;
+  }
+  body.touch .touch-controls { display: block; }
+  @media (pointer: coarse) { .touch-controls { display: block; } }
+
+  #joystick {
+    position: absolute;
+    left: max(24px, env(safe-area-inset-left));
+    bottom: calc(28px + env(safe-area-inset-bottom));
+    width: 126px; height: 126px;
+    border-radius: 50%;
+    background: rgba(28, 22, 38, 0.45);
+    border: 1.5px solid var(--panel-line);
+    backdrop-filter: blur(4px);
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #stick {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 56px; height: 56px;
+    margin: -28px 0 0 -28px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.88);
+    border: 2px solid rgba(70, 58, 92, 0.6);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    transition: transform 0.04s linear;
+  }
+  #claw-btn {
+    position: absolute;
+    right: calc(28px + env(safe-area-inset-right));
+    bottom: calc(40px + env(safe-area-inset-bottom));
+    width: 96px; height: 96px;
+    border-radius: 50%;
+    border: none;
+    font-size: 40px;
+    line-height: 1;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, #ffe48f, #ffb347);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    display: grid;
+    place-items: center;
+    color: #5a3d10;
+  }
+  #claw-btn:active { transform: scale(0.92); filter: brightness(0.96); }
+
+  /* 폰에서는 키보드 안내 숨김 */
+  @media (pointer: coarse) { .help { display: none; } }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game"></canvas>
+
+    <div class="hud">
+      <h1>2D 탐험</h1>
+      <div class="coords" id="coords">위치 — x: 0, y: 0</div>
+      <div class="coords" id="caught">잡은 쥐 — 0</div>
+      <div class="hearts" id="hearts">❤️❤️</div>
+    </div>
+
+    <div id="gameover">
+      <div class="card">
+        <h2 id="gameover-title">게임 오버</h2>
+        <p id="gameover-msg">빨간 쥐에게 두 번 물렸어요.</p>
+        <button id="restart-btn">다시 시작 (R)</button>
+      </div>
+    </div>
+
+    <div class="help">
+      <span><kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> 또는 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+      <span>이동</span>
+      <span><kbd>Space</kbd> 할퀴기</span>
+      <span>🐭 10마리부터 빨간 쥐 주의!</span>
+    </div>
+
+    <div class="touch-controls">
+      <div id="joystick"><div id="stick"></div></div>
+      <button id="claw-btn" aria-label="할퀴기">🐾</button>
+    </div>
+  </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const coordsEl = document.getElementById('coords');
+const caughtEl = document.getElementById('caught');
+const heartsEl = document.getElementById('hearts');
+const restartBtn = document.getElementById('restart-btn');
+if (restartBtn) restartBtn.addEventListener('click', () => resetGame());
+
+// ── 월드 설정 ──────────────────────────────────────────────
+const TILE = 64;                 // 타일 한 칸 크기(px)
+const WORLD_COLS = 30;           // 맵 가로 칸 수
+const WORLD_ROWS = 22;           // 맵 세로 칸 수
+const WORLD_W = WORLD_COLS * TILE;
+const WORLD_H = WORLD_ROWS * TILE;
+
+// 도시 맵: 0=도로, 1=인도, 2=건물, 3=가로수, 4=공원잔디, 5=공원나무  (2,3,5 통과 불가)
+const BLOCK = 7;     // 한 블록 크기(도로 포함)
+const ROAD_W = 2;    // 도로 폭(차선 2개)
+function roadAt(r, c){
+  const rr = ((r % BLOCK) + BLOCK) % BLOCK;
+  const cc = ((c % BLOCK) + BLOCK) % BLOCK;
+  return rr < ROAD_W || cc < ROAD_W;
+}
+function hash2(r, c){ const n = Math.sin(r*127.1 + c*311.7) * 43758.5453; return n - Math.floor(n); }
+// 일부 블록은 공원으로
+function isParkBlock(br, bc){ return hash2(br*13+2, bc*17+1) > 0.74; }
+
+const map = [];
+for (let r = 0; r < WORLD_ROWS; r++) {
+  const row = [];
+  for (let c = 0; c < WORLD_COLS; c++) {
+    let t;
+    if (roadAt(r, c)) {
+      t = 0;                                   // 도로
+    } else {
+      let nearRoad = false;                    // 도로에 접한 칸 = 인도
+      for (let dr=-1; dr<=1 && !nearRoad; dr++)
+        for (let dc=-1; dc<=1 && !nearRoad; dc++)
+          if (roadAt(r+dr, c+dc)) nearRoad = true;
+      if (nearRoad) {
+        t = (hash2(r, c) > 0.85) ? 3 : 1;      // 가끔 가로수
+      } else if (isParkBlock(Math.floor(r/BLOCK), Math.floor(c/BLOCK))) {
+        t = (hash2(r, c) > 0.80) ? 5 : 4;      // 공원: 잔디 + 나무
+      } else {
+        t = 2;                                 // 건물(블록 안쪽)
+      }
+    }
+    row.push(t);
+  }
+  map.push(row);
+}
+
+function tileAt(px, py) {
+  const c = Math.floor(px / TILE);
+  const r = Math.floor(py / TILE);
+  if (r < 0 || c < 0 || r >= WORLD_ROWS || c >= WORLD_COLS) return 2;
+  return map[r][c];
+}
+function isBlocked(t) { return t === 2 || t === 3 || t === 5; }
+
+// ── 플레이어 ───────────────────────────────────────────────
+const player = {
+  x: 15 * TILE + TILE / 2,
+  y: 11 * TILE + TILE / 2,
+  r: 16,            // 충돌 반지름
+  speed: 220,       // px/초
+  dir: 'down',
+  moving: false,
+  step: 0,          // 걷기 애니메이션 위상
+  hp: 3,            // 에너지(0이 되면 사망)
+  maxHp: 3,
+  bleeding: false,  // 한 번 물리면 피 흘리는 상태
+  iframe: 0,        // 무적 시간(연속 피격 방지)
+  dead: false,      // 차에 치여 죽는 모션 중
+};
+let gameOver = false;
+let won = false;
+let ending = false;       // 종료 연출(3초 카운트다운) 진행 중
+let endTimer = 0;
+let endIsWin = false;
+let endMsg = '';
+let spawnGrace = 1.2;     // 시작 직후 잠깐 무적(차 사고 방지)
+const WIN_TARGET = 20;           // 20마리 잡으면 승리
+
+// ── 입력 ───────────────────────────────────────────────────
+const keys = {};
+const touchMove = { x: 0, y: 0, active: false };  // 조이스틱 방향(단위벡터)
+let attackHeld = false;                            // 할퀴기 버튼 누름 상태
+const KEYMAP = {
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+};
+addEventListener('keydown', e => {
+  if (e.code === 'KeyR' && gameOver) { resetGame(); e.preventDefault(); return; }
+  if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+  if (e.code === 'Space') { startAttack(); e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = false; e.preventDefault(); }
+});
+
+// ── 충돌 처리: 축별로 분리해 부드럽게 미끄러지도록 ─────────────
+function canMove(nx, ny) {
+  const pad = player.r - 4;
+  // 사각형 네 모서리를 검사
+  const corners = [
+    [nx - pad, ny - pad], [nx + pad, ny - pad],
+    [nx - pad, ny + pad], [nx + pad, ny + pad],
+  ];
+  return corners.every(([cx, cy]) => !isBlocked(tileAt(cx, cy)));
+}
+
+// ── 할퀴기 공격 ────────────────────────────────────────────
+const attack = { active:false, t:0, dur:0.30, cd:0, dir:'down' };
+const ATTACK_REACH = 30, ATTACK_RADIUS = 26, ATTACK_CD = 0.38;
+
+function startAttack(){
+  if (attack.cd > 0 || ending || gameOver || player.dead) return;   // 종료/사망 중엔 불가
+  attack.active = true;
+  attack.t = 0;
+  attack.dir = player.dir;
+  attack.cd = ATTACK_CD;
+}
+function attackCenter(){
+  let ox=0, oy=0;
+  if (attack.dir==='left') ox=-ATTACK_REACH;
+  else if (attack.dir==='right') ox=ATTACK_REACH;
+  else if (attack.dir==='up') oy=-ATTACK_REACH;
+  else oy=ATTACK_REACH;
+  return { x: player.x+ox, y: player.y+oy };
+}
+function updateAttack(dt){
+  if (attack.cd > 0) attack.cd -= dt;
+  if (!attack.active) return;
+  attack.t += dt;
+  // 휘두르는 구간에서만 명중 판정
+  if (attack.t >= 0.03 && attack.t <= 0.20){
+    const c = attackCenter();
+    for (const m of mice){
+      if (m.state !== 'alive') continue;
+      if (Math.hypot(m.x - c.x, m.y - c.y) < ATTACK_RADIUS + m.r) killMouse(m);
+    }
+  }
+  if (attack.t >= attack.dur) attack.active = false;
+}
+
+// ── 이펙트(반짝이는 입자) ──────────────────────────────────
+const particles = [];
+function spawnBurst(x, y, color, n){
+  for (let i=0;i<n;i++){
+    const a = Math.random()*Math.PI*2, sp = 40 + Math.random()*80;
+    particles.push({ x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp - 30,
+                     life:0.45+Math.random()*0.35, t:0, color,
+                     size:1.5+Math.random()*2 });
+  }
+}
+function updateParticles(dt){
+  for (let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.t += dt;
+    p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 180*dt;
+    if (p.t >= p.life) particles.splice(i,1);
+  }
+}
+function drawParticles(){
+  for (const p of particles){
+    ctx.globalAlpha = Math.max(0, 1 - p.t/p.life);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x - cam.x, p.y - cam.y, p.size, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ── 쥐 ─────────────────────────────────────────────────────
+const MGRAY = '#b9b4bd';
+const MRED  = '#d8392f', MRED_SH = '#b32a22';
+const RED_AFTER = 10;            // 10마리 잡으면 이후 빨간 쥐 등장
+const DETECT   = 4 * TILE;       // 빨간 쥐 감지 거리(4타일)
+const BITE_RANGE = 26;           // 무는 사정거리
+const BITE_DUR   = 0.3;          // 무는 모션 시간(초)
+const BITE_HIT_AT = 0.15;        // 이 시점에 명중 판정
+const BITE_CD    = 1.1;          // 무는 쿨다운
+let caught = 0;
+const MOUSE_TARGET = 7;
+const mice = [];
+
+function dist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+
+function randSpawnPos(){
+  for (let tries=0; tries<80; tries++){
+    const c = 1 + Math.floor(Math.random()*(WORLD_COLS-2));
+    const r = 1 + Math.floor(Math.random()*(WORLD_ROWS-2));
+    if (!isBlocked(map[r][c])){
+      const x = c*TILE+TILE/2, y = r*TILE+TILE/2;
+      if (Math.hypot(x-player.x, y-player.y) > 130) return {x,y};  // 고양이와 거리 두고 등장
+    }
+  }
+  return null;
+}
+function spawnMouse(){
+  const p = randSpawnPos();
+  if (!p) return;
+  const red = caught >= RED_AFTER;
+  mice.push({
+    x:p.x, y:p.y, r:9,
+    vx:0, vy:0,
+    speed: red ? 78 + Math.random()*22 : 50 + Math.random()*40,
+    wander:0, state:'alive', timer:0,
+    face:1, bob:Math.random()*Math.PI*2,
+    type: red ? 'red' : 'gray',
+    mode:'wander', biteT:0, biteCd:0, biteHit:false,
+  });
+}
+for (let i=0;i<MOUSE_TARGET;i++) spawnMouse();
+
+function killMouse(m){
+  m.state = 'dying';
+  m.timer = 3;             // 3초 뒤 사라짐
+  m.vx = 0; m.vy = 0;
+  caught++;
+  spawnBurst(m.x, m.y-4, '#fff3a0', 9);
+  spawnBurst(m.x, m.y-4, '#ffd0dd', 6);
+  if (caught >= WIN_TARGET && !gameOver) triggerWin();
+}
+
+// 빨간 쥐에게 물렸을 때
+function hitPlayer(){
+  if (player.iframe > 0 || gameOver) return;
+  player.hp--;
+  player.iframe = 1.0;                       // 잠깐 무적
+  player.bleeding = true;                     // 피 흘리는 상태로 전환
+  spawnBurst(player.x, player.y-6, '#c81e2e', 12);
+  spawnBurst(player.x, player.y-6, '#e8475a', 8);
+  if (player.hp <= 0) triggerGameOver();
+}
+function triggerGameOver(){
+  gameOver = true;
+  won = false;
+  showEnd('게임 오버', '빨간 쥐에게 두 번 물렸어요.', '#ff6b7d');
+}
+function triggerWin(){
+  if (ending || gameOver) return;
+  ending = true; endIsWin = true; endTimer = 3;
+  // 축하 색종이
+  for (let i=0;i<40;i++){
+    const colors = ['#ffd76e','#ff8fae','#8ed3c4','#9db8ff','#fff3a0'];
+    spawnBurst(player.x, player.y-10, colors[i % colors.length], 1);
+  }
+}
+// 차에 치임 → 죽는 모션 후 3초 뒤 게임오버
+function startCarDeath(){
+  if (ending || gameOver || player.dead || spawnGrace > 0 || player.iframe > 0) return;
+  player.dead = true;
+  player.moving = false;
+  ending = true; endIsWin = false; endTimer = 3;
+  endMsg = '차에 치였어요.';
+  spawnBurst(player.x, player.y-6, '#c81e2e', 16);
+  spawnBurst(player.x, player.y-6, '#e8475a', 10);
+}
+// 종료 연출이 끝나면 실제 종료 화면 표시
+function finishEnd(){
+  gameOver = true;
+  if (endIsWin){ won = true; showEnd('🎉 승리!', `쥐 ${WIN_TARGET}마리를 모두 잡았어요!`, '#ffd76e'); }
+  else { won = false; showEnd('게임 오버', endMsg || '게임 오버', '#ff6b7d'); }
+}
+function showEnd(title, msg, color){
+  const card = document.getElementById('gameover');
+  const t = document.getElementById('gameover-title');
+  const m = document.getElementById('gameover-msg');
+  if (t){ t.textContent = title; t.style.color = color; }
+  if (m) m.textContent = msg;
+  if (card) card.classList.add('show');
+}
+function resetGame(){
+  mice.length = 0;
+  particles.length = 0;
+  caught = 0;
+  gameOver = false;
+  won = false;
+  ending = false; endTimer = 0; endIsWin = false; endMsg = '';
+  player.x = 15*TILE + TILE/2;
+  player.y = 11*TILE + TILE/2;
+  player.hp = player.maxHp;
+  player.bleeding = false;
+  player.iframe = 0;
+  player.dead = false;
+  spawnGrace = 1.2;
+  attack.active = false; attack.cd = 0;
+  for (const k in keys) keys[k] = false;
+  for (let i=0;i<MOUSE_TARGET;i++) spawnMouse();
+  const el = document.getElementById('gameover');
+  if (el) el.classList.remove('show');
+}
+function mouseCanMove(m, nx, ny){
+  const pad = m.r - 3;
+  return !isBlocked(tileAt(nx-pad, ny-pad)) && !isBlocked(tileAt(nx+pad, ny-pad)) &&
+         !isBlocked(tileAt(nx-pad, ny+pad)) && !isBlocked(tileAt(nx+pad, ny+pad));
+}
+function updateMice(dt){
+  for (let i=mice.length-1;i>=0;i--){
+    const m = mice[i];
+
+    if (m.state === 'dying'){
+      m.timer -= dt;
+      if (m.timer <= 0){ mice.splice(i,1); spawnMouse(); }  // 사라지고 새 쥐 등장
+      continue;
+    }
+
+    if (m.type === 'red') updateRedMouse(m, dt);
+    else updateGrayMouse(m, dt);
+  }
+}
+
+// 회색 쥐: 무작위 배회 + 고양이가 가까우면 도망
+function updateGrayMouse(m, dt){
+  m.wander -= dt;
+  if (m.wander <= 0){
+    m.wander = 0.6 + Math.random()*1.6;
+    if (Math.random() < 0.25){ m.vx = 0; m.vy = 0; }
+    else { const a = Math.random()*Math.PI*2; m.vx = Math.cos(a); m.vy = Math.sin(a); }
+  }
+  const dxp = m.x - player.x, dyp = m.y - player.y;
+  const distp = Math.hypot(dxp, dyp);
+  if (distp < 95){
+    const fl = 1/(distp || 1);
+    m.vx += dxp*fl*1.6; m.vy += dyp*fl*1.6;
+    const L = Math.hypot(m.vx, m.vy) || 1; m.vx/=L; m.vy/=L;
+  }
+  moveMouse(m, dt, m.speed);
+}
+
+// 빨간 쥐: 4타일 안에 고양이가 들어오면 추격 → 물기
+function updateRedMouse(m, dt){
+  if (m.biteCd > 0) m.biteCd -= dt;
+
+  // 무는 모션 진행 중에는 멈춰서 입질
+  if (m.mode === 'bite'){
+    m.biteT += dt;
+    if (!m.biteHit && m.biteT >= BITE_HIT_AT){
+      m.biteHit = true;
+      // 명중 시점에도 사정거리 안이면 물림(못 피했을 때만 데미지)
+      if (dist(m, player) < BITE_RANGE + player.r*0.3) hitPlayer();
+    }
+    if (m.biteT >= BITE_DUR){ m.mode = 'chase'; m.biteCd = BITE_CD; }
+    return;
+  }
+
+  const d = dist(m, player);
+  if (d < DETECT){
+    // 물 수 있는 거리면 물기 시작
+    if (d < BITE_RANGE && m.biteCd <= 0){
+      m.mode = 'bite'; m.biteT = 0; m.biteHit = false;
+      m.vx = 0; m.vy = 0;
+      if (player.x < m.x) m.face = -1; else m.face = 1;
+      return;
+    }
+    // 추격
+    m.mode = 'chase';
+    const ang = Math.atan2(player.y - m.y, player.x - m.x);
+    m.vx = Math.cos(ang); m.vy = Math.sin(ang);
+    moveMouse(m, dt, m.speed);
+  } else {
+    // 평소엔 배회
+    m.mode = 'wander';
+    m.wander -= dt;
+    if (m.wander <= 0){
+      m.wander = 0.6 + Math.random()*1.4;
+      if (Math.random() < 0.3){ m.vx = 0; m.vy = 0; }
+      else { const a = Math.random()*Math.PI*2; m.vx = Math.cos(a); m.vy = Math.sin(a); }
+    }
+    moveMouse(m, dt, m.speed * 0.6);
+  }
+}
+
+// 공통 이동(벽 충돌 시 반사)
+function moveMouse(m, dt, sp){
+  if (!m.vx && !m.vy) return;
+  if (m.vx < 0) m.face = -1; else if (m.vx > 0) m.face = 1;
+  const nx = m.x + m.vx*sp*dt;
+  const ny = m.y + m.vy*sp*dt;
+  if (mouseCanMove(m, nx, m.y)) m.x = nx; else m.vx = -m.vx;
+  if (mouseCanMove(m, m.x, ny)) m.y = ny; else m.vy = -m.vy;
+  m.bob += dt*15;
+}
+function drawMouse(m){
+  const sx = Math.round(m.x - cam.x);
+  const sy = Math.round(m.y - cam.y);
+
+  // 그림자
+  ctx.fillStyle = 'rgba(0,0,0,0.15)';
+  ctx.beginPath(); ctx.ellipse(sx, sy+8, 9, 3.5, 0, 0, Math.PI*2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // 죽는 모션: 배를 위로 하고 누움 + X자 눈, 마지막에 페이드아웃
+  if (m.state === 'dying'){
+    ctx.globalAlpha = m.timer < 0.7 ? Math.max(0, m.timer/0.7) : 1;
+    ctx.lineCap = 'round'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+    ctx.beginPath();                       // 네 다리 위로
+    ctx.moveTo(-5,-3); ctx.lineTo(-7,-9);
+    ctx.moveTo(-1,-4); ctx.lineTo(-2,-10);
+    ctx.moveTo(3,-4);  ctx.lineTo(4,-10);
+    ctx.moveTo(6,-3);  ctx.lineTo(8,-9);
+    ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0,0,8,6,0,0,Math.PI*2);   // 배(밝은색)
+    ctx.fillStyle = '#efe9ee'; ctx.fill(); ctx.stroke();
+    ctx.beginPath();                       // 꼬리
+    ctx.moveTo(8,2); ctx.quadraticCurveTo(15,2,14,-4); ctx.stroke();
+    ctx.strokeStyle = EYE; ctx.lineWidth = 1.4;            // X자 눈
+    ctx.beginPath();
+    ctx.moveTo(-4,-1); ctx.lineTo(-1,2); ctx.moveTo(-1,-1); ctx.lineTo(-4,2);
+    ctx.moveTo(1,-1); ctx.lineTo(4,2);  ctx.moveTo(4,-1); ctx.lineTo(1,2);
+    ctx.stroke();
+    ctx.fillStyle = NOSE; ctx.beginPath();                 // 혀
+    ctx.ellipse(0,5,1.4,2,0,0,Math.PI*2); ctx.fill();
+    ctx.restore(); ctx.globalAlpha = 1; return;
+  }
+
+  // 살아있는 쥐 (오른쪽이 정면)
+  const isRed = m.type === 'red';
+  const body = isRed ? MRED : MGRAY;
+  const hop = Math.abs(Math.sin(m.bob)) * 1.5;
+  ctx.translate(0, -hop);
+  ctx.scale(m.face, 1);
+
+  // 무는 순간 앞으로 확 달려듦
+  let lunge = 0;
+  if (isRed && m.mode === 'bite'){
+    lunge = Math.sin((m.biteT / BITE_DUR) * Math.PI) * 6;
+    ctx.translate(lunge, 0);
+  }
+
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = OUTLINE;
+
+  ctx.lineWidth = 2;                        // 꼬리
+  ctx.beginPath();
+  ctx.moveTo(-7, 2); ctx.quadraticCurveTo(-15, 2, -13, -5); ctx.stroke();
+
+  ctx.beginPath();                          // 몸
+  ctx.ellipse(0, 0, 8, 6.5, 0, 0, Math.PI*2);
+  ctx.fillStyle = body; ctx.fill(); ctx.stroke();
+
+  for (const ex of [3, 7]){                 // 둥근 귀
+    ctx.beginPath(); ctx.arc(ex, -5, 3.2, 0, Math.PI*2);
+    ctx.fillStyle = body; ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ex, -5, 1.5, 0, Math.PI*2);
+    ctx.fillStyle = isRed ? '#ffb3a8' : '#ffc3d2'; ctx.fill();
+  }
+
+  if (isRed){
+    // 화난 눈썹 + 눈
+    ctx.strokeStyle = '#3a0f0c'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(3, -3.5); ctx.lineTo(6.5, -2); ctx.stroke();
+    ctx.fillStyle = '#3a0f0c';
+    ctx.beginPath(); ctx.arc(5.5, -0.6, 1.4, 0, Math.PI*2); ctx.fill();
+    // 무는 중엔 입을 쩍 벌리고 이빨
+    if (m.mode === 'bite'){
+      ctx.fillStyle = '#5a0c0c';
+      ctx.beginPath(); ctx.ellipse(10, 2.5, 3, 2.6, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.moveTo(8, 1); ctx.lineTo(9.4, 3); ctx.lineTo(10.8, 1); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = NOSE;
+      ctx.beginPath(); ctx.arc(9, 1.5, 1.4, 0, Math.PI*2); ctx.fill();
+    }
+  } else {
+    ctx.fillStyle = EYE;                    // 눈
+    ctx.beginPath(); ctx.arc(5.5, -1, 1.3, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = NOSE;                   // 코
+    ctx.beginPath(); ctx.arc(9, 1, 1.4, 0, Math.PI*2); ctx.fill();
+  }
+
+  ctx.strokeStyle = 'rgba(110,90,95,0.5)'; ctx.lineWidth = 0.8;  // 수염
+  ctx.beginPath();
+  ctx.moveTo(8, 1); ctx.lineTo(14, -0.5); ctx.moveTo(8, 2); ctx.lineTo(14, 3); ctx.stroke();
+
+  ctx.restore();
+}
+
+// ── 할퀴기 자국 그리기 ─────────────────────────────────────
+function drawScratch(){
+  if (!attack.active) return;
+  const c = attackCenter();
+  const prog = attack.t / attack.dur;
+  const a = Math.max(0, 1 - prog);
+  ctx.save();
+  ctx.translate(c.x - cam.x, c.y - cam.y);
+  let ang = 0;
+  if (attack.dir==='left') ang = Math.PI;
+  else if (attack.dir==='up') ang = -Math.PI/2;
+  else if (attack.dir==='down') ang = Math.PI/2;
+  ctx.rotate(ang);
+  ctx.lineCap = 'round';
+  const len = 14 + prog*10, spread = 7;
+  // 분홍 글로우
+  ctx.globalAlpha = a*0.5; ctx.strokeStyle = '#ffd1dc'; ctx.lineWidth = 6;
+  for (let i=-1;i<=1;i++){
+    ctx.beginPath();
+    ctx.moveTo(-len*0.2, i*spread);
+    ctx.quadraticCurveTo(len*0.5, i*spread, len, i*spread + spread*0.4);
+    ctx.stroke();
+  }
+  // 흰 발톱 자국
+  ctx.globalAlpha = a; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+  for (let i=-1;i<=1;i++){
+    ctx.beginPath();
+    ctx.moveTo(-len*0.2, i*spread - 2 + prog*4);
+    ctx.quadraticCurveTo(len*0.5, i*spread, len, i*spread + spread*0.4);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// ── 업데이트 ───────────────────────────────────────────────
+function update(dt) {
+  if (player.iframe > 0) player.iframe -= dt;
+  if (spawnGrace > 0) spawnGrace -= dt;
+
+  if (gameOver){
+    updateParticles(dt);   // 게임오버 후엔 잔여 효과만
+    return;
+  }
+
+  // 종료 연출 진행 중 — 3초 카운트다운 후 종료 화면
+  if (ending){
+    endTimer -= dt;
+    updateCars(dt);        // 차/효과는 계속 움직임
+    updateParticles(dt);
+    if (endIsWin && Math.random() < 0.5){   // 승리 색종이 계속
+      const colors = ['#ffd76e','#ff8fae','#8ed3c4','#9db8ff','#fff3a0'];
+      spawnBurst(player.x + (Math.random()*120-60), player.y-30, colors[(Math.random()*colors.length)|0], 1);
+    }
+    if (endTimer <= 0) finishEnd();
+    return;
+  }
+
+  let dx = 0, dy = 0;
+  if (keys.up) dy -= 1;
+  if (keys.down) dy += 1;
+  if (keys.left) dx -= 1;
+  if (keys.right) dx += 1;
+  if (touchMove.active) { dx += touchMove.x; dy += touchMove.y; }  // 조이스틱
+
+  if (attackHeld) startAttack();   // 버튼 꾹 누르면 쿨다운마다 할퀴기
+
+  const mag = Math.hypot(dx, dy);
+  player.moving = mag > 0.2;
+
+  if (player.moving) {
+    // 방향 정규화
+    dx /= mag; dy /= mag;
+
+    // 바라보는 방향(좌우 우선)
+    if (Math.abs(dx) > Math.abs(dy)) player.dir = dx < 0 ? 'left' : 'right';
+    else player.dir = dy < 0 ? 'up' : 'down';
+
+    const nx = player.x + dx * player.speed * dt;
+    const ny = player.y + dy * player.speed * dt;
+
+    // 축 분리 이동(벽을 따라 미끄러짐)
+    if (canMove(nx, player.y)) player.x = nx;
+    if (canMove(player.x, ny)) player.y = ny;
+
+    player.step += dt * 9;
+  } else {
+    player.step = 0;
+  }
+
+  updateAttack(dt);
+  updateMice(dt);
+  updateCars(dt);
+  updateParticles(dt);
+}
+
+// ── 카메라 ─────────────────────────────────────────────────
+const cam = { x: 0, y: 0 };
+function updateCamera() {
+  const vw = canvas.width, vh = canvas.height;
+  cam.x = player.x - vw / 2;
+  cam.y = player.y - vh / 2;
+  // 월드 밖이 보이지 않게 고정
+  cam.x = Math.max(0, Math.min(cam.x, WORLD_W - vw));
+  cam.y = Math.max(0, Math.min(cam.y, WORLD_H - vh));
+  if (WORLD_W < vw) cam.x = (WORLD_W - vw) / 2;
+  if (WORLD_H < vh) cam.y = (WORLD_H - vh) / 2;
+}
+
+// ── 그리기 ─────────────────────────────────────────────────
+const CITY = {
+  road:    '#3b3f47',
+  roadDark:'#34383f',
+  laneY:   '#e6c24a',     // 중앙 차선(노랑)
+  edge:    '#d8dadf',     // 갓길 흰선
+  walk:    '#bfbcb6',     // 인도
+  walkLine:'#a7a49e',
+  treePit: '#5a4632',
+};
+const BLD_ROOFS = ['#8d7b6b','#9a8a7a','#7d8a99','#a98e84','#86997f','#b3a07c','#9b7d86'];
+
+function buildingColor(r, c){
+  const br = Math.floor(r / BLOCK), bc = Math.floor(c / BLOCK);
+  let idx = Math.floor(hash2(br*3+1, bc*7+5) * BLD_ROOFS.length);
+  idx = ((idx % BLD_ROOFS.length) + BLD_ROOFS.length) % BLD_ROOFS.length;
+  return BLD_ROOFS[idx];
+}
+function isBld(r, c){
+  if (r<0||c<0||r>=WORLD_ROWS||c>=WORLD_COLS) return false;
+  return map[r][c] === 2;
+}
+
+function isInter(r, c){
+  const rr = ((r % BLOCK)+BLOCK)%BLOCK, cc = ((c % BLOCK)+BLOCK)%BLOCK;
+  return rr < ROAD_W && cc < ROAD_W;
+}
+
+function drawRoad(sx, sy, r, c){
+  ctx.fillStyle = CITY.road;
+  ctx.fillRect(sx, sy, TILE, TILE);
+  if (hash2(r, c) > 0.82){ ctx.fillStyle = CITY.roadDark; ctx.fillRect(sx+6, sy+6, TILE-12, TILE-12); }
+
+  const rr = ((r % BLOCK)+BLOCK)%BLOCK, cc = ((c % BLOCK)+BLOCK)%BLOCK;
+  const vRoad = cc < ROAD_W, hRoad = rr < ROAD_W;
+  if (vRoad && hRoad) return;     // 교차로는 비워둠
+
+  // 횡단보도: 교차로에 접한 도로 칸에 줄무늬
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(238,238,238,0.85)';
+  if (vRoad && (isInter(r-1, c) || isInter(r+1, c))){
+    for (let k=0; k<5; k++) ctx.fillRect(sx+5, sy+6+k*12, TILE-10, 6);
+    return;
+  }
+  if (hRoad && (isInter(r, c-1) || isInter(r, c+1))){
+    for (let k=0; k<5; k++) ctx.fillRect(sx+6+k*12, sy+5, 6, TILE-10);
+    return;
+  }
+
+  ctx.lineCap = 'butt';
+  if (vRoad){
+    if (cc === 0){                // 중앙 차선
+      ctx.strokeStyle = CITY.laneY; ctx.lineWidth = 3; ctx.setLineDash([12,12]);
+      ctx.beginPath(); ctx.moveTo(sx+TILE, sy); ctx.lineTo(sx+TILE, sy+TILE); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = CITY.edge; ctx.lineWidth = 2;
+    if (!roadAt(r, c-1)){ ctx.beginPath(); ctx.moveTo(sx+2, sy); ctx.lineTo(sx+2, sy+TILE); ctx.stroke(); }
+    if (!roadAt(r, c+1)){ ctx.beginPath(); ctx.moveTo(sx+TILE-2, sy); ctx.lineTo(sx+TILE-2, sy+TILE); ctx.stroke(); }
+  } else if (hRoad){
+    if (rr === 0){
+      ctx.strokeStyle = CITY.laneY; ctx.lineWidth = 3; ctx.setLineDash([12,12]);
+      ctx.beginPath(); ctx.moveTo(sx, sy+TILE); ctx.lineTo(sx+TILE, sy+TILE); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = CITY.edge; ctx.lineWidth = 2;
+    if (!roadAt(r-1, c)){ ctx.beginPath(); ctx.moveTo(sx, sy+2); ctx.lineTo(sx+TILE, sy+2); ctx.stroke(); }
+    if (!roadAt(r+1, c)){ ctx.beginPath(); ctx.moveTo(sx, sy+TILE-2); ctx.lineTo(sx+TILE, sy+TILE-2); ctx.stroke(); }
+  }
+}
+
+function drawWalk(sx, sy, r, c){
+  ctx.fillStyle = CITY.walk;
+  ctx.fillRect(sx, sy, TILE, TILE);
+  ctx.strokeStyle = CITY.walkLine; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(sx, sy+TILE/2); ctx.lineTo(sx+TILE, sy+TILE/2);
+  ctx.moveTo(sx+TILE/2, sy); ctx.lineTo(sx+TILE/2, sy+TILE);
+  ctx.stroke();
+  if (hash2(r*5, c*9) > 0.93){    // 가끔 맨홀
+    ctx.fillStyle = '#7d7a74';
+    ctx.beginPath(); ctx.arc(sx+TILE/2, sy+TILE/2, 7, 0, Math.PI*2); ctx.fill();
+  } else if (hash2(r*7+3, c*3+1) > 0.9){   // 가끔 가로등
+    drawLamp(sx, sy);
+  }
+}
+
+function drawLamp(sx, sy){
+  const x = sx+TILE/2, y = sy+TILE/2;
+  ctx.fillStyle = 'rgba(255,224,150,0.30)';
+  ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#4a4640';
+  ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#ffe79a';
+  ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI*2); ctx.fill();
+}
+
+function drawGrass(sx, sy, r, c){
+  ctx.fillStyle = ((r+c)%2===0) ? '#6fae54' : '#79b85d';
+  ctx.fillRect(sx, sy, TILE, TILE);
+  const h = hash2(r*4+7, c*6+2);
+  if (h > 0.9){            // 벤치
+    ctx.fillStyle = '#8a5a34';
+    ctx.fillRect(sx+TILE/2-13, sy+TILE/2-3, 26, 7);
+    ctx.fillStyle = 'rgba(0,0,0,0.15)';
+    ctx.fillRect(sx+TILE/2-13, sy+TILE/2+4, 26, 3);
+  } else if (h > 0.78){    // 덤불
+    ctx.fillStyle = '#4f9b46';
+    ctx.beginPath(); ctx.arc(sx+TILE/2, sy+TILE/2, 8, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#5cae51';
+    ctx.beginPath(); ctx.arc(sx+TILE/2-4, sy+TILE/2-3, 5, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+function drawTree(sx, sy){
+  const cx = sx + TILE/2;
+  const groundY = sy + TILE - 6;        // 밑동 지면 위치
+
+  // 화분/흙 + 그림자
+  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.beginPath(); ctx.ellipse(cx, groundY+3, 19, 6, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = CITY.treePit;
+  ctx.beginPath(); ctx.ellipse(cx, groundY, 15, 6, 0, 0, Math.PI*2); ctx.fill();
+
+  // 줄기(굵고 길게)
+  const trunkH = 34;
+  ctx.fillStyle = '#7a5230';
+  ctx.fillRect(cx-5, groundY-trunkH, 10, trunkH);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillRect(cx+1, groundY-trunkH, 4, trunkH);
+
+  const topY = groundY - trunkH - 8;    // 잎 중심부
+
+  // 잎(크고 반투명) — 한 번에 채워 겹침으로 인한 얼룩 방지
+  ctx.globalAlpha = 0.66;
+  ctx.fillStyle = '#3f7d3a';
+  ctx.beginPath();
+  ctx.moveTo(cx+27, topY);      ctx.arc(cx,     topY,     27, 0, Math.PI*2);
+  ctx.moveTo(cx-18+18, topY+8); ctx.arc(cx-18,  topY+8,   18, 0, Math.PI*2);
+  ctx.moveTo(cx+18+18, topY+8); ctx.arc(cx+18,  topY+8,   18, 0, Math.PI*2);
+  ctx.moveTo(cx+19, topY-14);   ctx.arc(cx,     topY-14,  19, 0, Math.PI*2);
+  ctx.fill();
+  // 밝은 하이라이트
+  ctx.fillStyle = '#57a84c';
+  ctx.beginPath();
+  ctx.moveTo(cx-8+13, topY-12); ctx.arc(cx-8, topY-12, 13, 0, Math.PI*2);
+  ctx.moveTo(cx+8+9,  topY-2);  ctx.arc(cx+8, topY-2,  9,  0, Math.PI*2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+// 색을 밝게/어둡게
+function shade(hex, amt){
+  const n = parseInt(hex.slice(1), 16);
+  let r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  if (amt < 0){ const k=1+amt; r*=k; g*=k; b*=k; }
+  else { r+=(255-r)*amt; g+=(255-g)*amt; b+=(255-b)*amt; }
+  return `rgb(${r|0},${g|0},${b|0})`;
+}
+// 블록(3x3) 단위 건물 높이
+function blockHeight(br, bc){
+  const lv = Math.floor(hash2(br*5+9, bc*11+3) * 4) & 3;
+  return [76, 100, 128, 150][lv];
+}
+
+// 건물 블록 / 나무 목록 미리 계산 (3x3 건물 코어)
+const buildingBlocks = [];
+const treeList = [];
+(function buildSceneObjects(){
+  const BR = Math.ceil(WORLD_ROWS / BLOCK), BC = Math.ceil(WORLD_COLS / BLOCK);
+  for (let br=0; br<BR; br++) for (let bc=0; bc<BC; bc++){
+    const cr = br*BLOCK+4, cc = bc*BLOCK+4;
+    if (cr < WORLD_ROWS && cc < WORLD_COLS && map[cr][cc] === 2){
+      buildingBlocks.push({
+        x0:(bc*BLOCK+3)*TILE, y0:(br*BLOCK+3)*TILE,
+        x1:(bc*BLOCK+6)*TILE, y1:(br*BLOCK+6)*TILE,
+        h: blockHeight(br, bc),
+        color: buildingColor(br*BLOCK+4, bc*BLOCK+4),
+        baseY:(br*BLOCK+6)*TILE,
+      });
+    }
+  }
+  for (let r=0;r<WORLD_ROWS;r++) for (let c=0;c<WORLD_COLS;c++){
+    const t = map[r][c];
+    if (t === 3 || t === 5) treeList.push({ x:c*TILE, y:r*TILE, baseY:(r+1)*TILE });
+  }
+})();
+
+const ISO_DX = 0.30;   // 측면(오른쪽) 깊이 비율
+
+// 현재 transform 좌표계의 단위 사각형에 창문 격자
+function faceWindows(cols, rows, seed, dim){
+  const pw = 1/cols, ph = 1/rows;
+  for (let i=0;i<cols;i++) for (let j=0;j<rows;j++){
+    const lit = hash2(seed + i*3.1, j*7.7) > 0.5;
+    ctx.fillStyle = lit ? 'rgba(255,226,150,0.95)' : `rgba(40,46,62,${dim})`;
+    ctx.fillRect((i+0.18)*pw, (j+0.16)*ph, pw*0.64, ph*0.62);
+  }
+}
+
+// 아이소메트릭(비스듬한) 박스 건물 — 윗면 + 남쪽 벽 + 동쪽 벽
+function drawBuildingBlock(b){
+  const sx0 = b.x0 - cam.x, sy0 = b.y0 - cam.y;
+  const sx1 = b.x1 - cam.x, sy1 = b.y1 - cam.y;
+  const H = b.h, Sx = Math.round(H * ISO_DX);
+  const tx0 = sx0 + Sx, ty0 = sy0 - H;
+  const tx1 = sx1 + Sx, ty1 = sy1 - H;
+  const wWide = sx1 - sx0, wTall = sy1 - sy0;
+  const winRows = Math.max(2, Math.round(H/26));
+
+  ctx.globalAlpha = 0.6;          // 반투명
+
+  // 서쪽(왼쪽) 벽 — 박스가 오른쪽 위로 솟으며 드러나는 면
+  ctx.fillStyle = shade(b.color, -0.34);
+  ctx.beginPath();
+  ctx.moveTo(sx0, sy0); ctx.lineTo(sx0, sy1); ctx.lineTo(tx0, ty1); ctx.lineTo(tx0, ty0); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.transform(0, wTall, Sx, -H, sx0, sy0); faceWindows(2, winRows, 29.7, 0.6); ctx.restore();
+
+  // 동쪽(오른쪽) 벽
+  ctx.fillStyle = shade(b.color, -0.42);
+  ctx.beginPath();
+  ctx.moveTo(sx1, sy0); ctx.lineTo(sx1, sy1); ctx.lineTo(tx1, ty1); ctx.lineTo(tx1, ty0); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.transform(0, wTall, Sx, -H, sx1, sy0); faceWindows(2, winRows, 17.3, 0.6); ctx.restore();
+
+  // 남쪽(앞) 벽
+  ctx.fillStyle = shade(b.color, -0.22);
+  ctx.beginPath();
+  ctx.moveTo(sx0, sy1); ctx.lineTo(sx1, sy1); ctx.lineTo(tx1, ty1); ctx.lineTo(tx0, ty1); ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.transform(wWide, 0, Sx, -H, sx0, sy1); faceWindows(4, winRows, 5.1, 0.78); ctx.restore();
+
+  // 윗면(옥상)
+  ctx.fillStyle = b.color;
+  ctx.beginPath();
+  ctx.moveTo(tx0, ty0); ctx.lineTo(tx1, ty0); ctx.lineTo(tx1, ty1); ctx.lineTo(tx0, ty1); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(tx0+6, ty0+6, wWide-12, 4);     // 가장자리 빛
+  ctx.fillStyle = 'rgba(0,0,0,0.12)'; ctx.fillRect(tx0+12, ty0+16, 24, 16);              // 옥상 설비
+  ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(40,30,40,0.45)';
+  ctx.beginPath();
+  ctx.moveTo(tx0, ty0); ctx.lineTo(tx1, ty0); ctx.lineTo(tx1, ty1); ctx.lineTo(tx0, ty1); ctx.closePath(); ctx.stroke();
+
+  ctx.globalAlpha = 1;
+}
+
+// ── 지나다니는 자동차(연출용, 충돌 없음) ──────────────────
+const cars = [];
+const CAR_COLORS = ['#d64545','#3f7fd6','#e0b040','#5cb074','#dfe2e6','#5a5f6b','#c95ba0'];
+const RCOLS = (() => { const a=[]; for(let c=0;c<WORLD_COLS;c++) if((((c%BLOCK)+BLOCK)%BLOCK)<ROAD_W) a.push(c); return a; })();
+const RROWS = (() => { const a=[]; for(let r=0;r<WORLD_ROWS;r++) if((((r%BLOCK)+BLOCK)%BLOCK)<ROAD_W) a.push(r); return a; })();
+
+function spawnCar(scatter){
+  const color = CAR_COLORS[(Math.random()*CAR_COLORS.length)|0];
+  const speed = 55 + Math.random()*70;
+  if (Math.random() < 0.5){                 // 세로 도로
+    const c = RCOLS[(Math.random()*RCOLS.length)|0];
+    const dir = (((c%BLOCK)+BLOCK)%BLOCK) === 0 ? -1 : 1;   // 차선별 방향
+    const x = c*TILE + TILE/2;
+    const y = scatter ? Math.random()*WORLD_H : (dir>0 ? -TILE : WORLD_H+TILE);
+    cars.push({ vertical:true, x, y, dir, speed, color });
+  } else {                                  // 가로 도로
+    const r = RROWS[(Math.random()*RROWS.length)|0];
+    const dir = (((r%BLOCK)+BLOCK)%BLOCK) === 0 ? 1 : -1;
+    const y = r*TILE + TILE/2;
+    const x = scatter ? Math.random()*WORLD_W : (dir>0 ? -TILE : WORLD_W+TILE);
+    cars.push({ vertical:false, x, y, dir, speed, color });
+  }
+}
+for (let i=0;i<8;i++) spawnCar(true);
+
+function carHitsPlayer(car){
+  const L = TILE*0.78, Wd = TILE*0.42;
+  const halfW = (car.vertical ? Wd : L) / 2;
+  const halfH = (car.vertical ? L : Wd) / 2;
+  return Math.abs(player.x - car.x) < halfW + player.r*0.45 &&
+         Math.abs(player.y - car.y) < halfH + player.r*0.45;
+}
+function updateCars(dt){
+  for (let i=cars.length-1;i>=0;i--){
+    const car = cars[i];
+    if (car.vertical){
+      car.y += car.dir*car.speed*dt;
+      if (car.y < -2*TILE || car.y > WORLD_H+2*TILE){ cars.splice(i,1); spawnCar(false); }
+    } else {
+      car.x += car.dir*car.speed*dt;
+      if (car.x < -2*TILE || car.x > WORLD_W+2*TILE){ cars.splice(i,1); spawnCar(false); }
+    }
+    // 고양이와 충돌 → 사고
+    if (!player.dead && !ending && !gameOver && carHitsPlayer(car)) startCarDeath();
+  }
+}
+function drawCar(car){
+  const sx = Math.round(car.x - cam.x), sy = Math.round(car.y - cam.y);
+  const L = TILE*0.78, Wd = TILE*0.42;
+  const w = car.vertical ? Wd : L;     // 화면상 가로 크기
+  const h = car.vertical ? L : Wd;     // 화면상 세로 크기
+
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';          // 그림자
+  roundRect(sx - w/2 + 2, sy - h/2 + 4, w, h, 6); ctx.fill();
+
+  ctx.fillStyle = car.color;                   // 차체
+  roundRect(sx - w/2, sy - h/2, w, h, 7); ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';    // 지붕 하이라이트
+  roundRect(sx - w*0.3, sy - h*0.3, w*0.6, h*0.6, 4); ctx.fill();
+
+  ctx.fillStyle = 'rgba(185,222,255,0.9)';     // 앞유리(진행 방향)
+  if (car.vertical){
+    const yy = car.dir>0 ? sy + h*0.12 : sy - h*0.32;
+    roundRect(sx - w*0.32, yy, w*0.64, h*0.2, 3); ctx.fill();
+  } else {
+    const xx = car.dir>0 ? sx + w*0.12 : sx - w*0.32;
+    roundRect(xx, sy - h*0.32, w*0.2, h*0.64, 3); ctx.fill();
+  }
+
+  ctx.fillStyle = '#fff7c2';                   // 헤드라이트
+  if (car.vertical){
+    const ly = car.dir>0 ? sy + h/2 - 4 : sy - h/2 + 1;
+    ctx.fillRect(sx - w*0.32, ly, 5, 3); ctx.fillRect(sx + w*0.32 - 5, ly, 5, 3);
+  } else {
+    const lx = car.dir>0 ? sx + w/2 - 4 : sx - w/2 + 1;
+    ctx.fillRect(lx, sy - h*0.32, 3, 5); ctx.fillRect(lx, sy + h*0.32 - 5, 3, 5);
+  }
+}
+
+function draw() {
+  const vw = canvas.width, vh = canvas.height;
+  ctx.clearRect(0, 0, vw, vh);
+
+  const c0 = Math.floor(cam.x / TILE);
+  const r0 = Math.floor(cam.y / TILE);
+  const c1 = Math.ceil((cam.x + vw) / TILE);
+  const r1 = Math.ceil((cam.y + vh) / TILE);
+
+  // 1) 바닥(평면) — 키 큰 것들에 가려지지 않는 지면만
+  for (let r = r0; r < r1; r++) {
+    for (let c = c0; c < c1; c++) {
+      if (r < 0 || c < 0 || r >= WORLD_ROWS || c >= WORLD_COLS) continue;
+      const sx = Math.round(c * TILE - cam.x);
+      const sy = Math.round(r * TILE - cam.y);
+      const t = map[r][c];
+
+      if (t === 0) drawRoad(sx, sy, r, c);
+      else if (t === 1) drawWalk(sx, sy, r, c);
+      else if (t === 3) drawWalk(sx, sy, r, c);     // 가로수 캐노피는 2패스
+      else if (t === 4) drawGrass(sx, sy, r, c);
+      else if (t === 5) drawGrass(sx, sy, r, c);    // 공원나무 캐노피는 2패스
+      else { ctx.fillStyle = '#6e6962'; ctx.fillRect(sx, sy, TILE, TILE); }  // 건물 밑동(그림자)
+    }
+  }
+
+  // 2) 키 큰 것들 — 발 위치(y) 순으로 뒤→앞 정렬해 그려 가림(occlusion) 처리
+  const talls = [];
+  for (const b of buildingBlocks) talls.push({ y: b.baseY, fn: () => drawBuildingBlock(b) });
+  for (const tr of treeList)      talls.push({ y: tr.baseY, fn: () => drawTree(Math.round(tr.x - cam.x), Math.round(tr.y - cam.y)) });
+  for (const m of mice)           talls.push({ y: m.y,     fn: () => drawMouse(m) });
+  for (const car of cars)         talls.push({ y: car.y,   fn: () => drawCar(car) });
+  talls.push({ y: player.y, fn: drawPlayer });
+  talls.sort((a, b) => a.y - b.y);
+  for (const e of talls) e.fn();
+
+  drawScratch();
+  drawParticles();
+}
+
+// 캐릭터 팔레트 (귀여운 새끼 고양이)
+const FUR='#ffe6cb', FUR_SH='#f6d4af', EAR_IN='#ff9fb6';
+const OUTLINE='#6a5358', EYE='#46383d', NOSE='#ff8aa0';
+const CHEEK='rgba(255,140,160,0.55)';
+
+// 채우고 부드러운 외곽선까지 그리는 헬퍼
+function ink(fill){
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
+}
+
+// 크고 반짝이는 눈
+function bigEye(x, y){
+  ctx.fillStyle = EYE;
+  ctx.beginPath();
+  ctx.ellipse(x, y, 3, 3.7, 0, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(x - 1, y - 1.5, 1.3, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 0.9, y + 1.1, 0.7, 0, Math.PI*2); ctx.fill();
+}
+
+// 차에 치인 고양이(죽는 모션): 배를 위로 하고 누움
+function drawDeadCat(){
+  const px = Math.round(player.x - cam.x);
+  const py = Math.round(player.y - cam.y);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.20)';
+  ctx.beginPath(); ctx.ellipse(px, py+14, 17, 6, 0, 0, Math.PI*2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(px, py);
+
+  // 네 다리 위로
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-7,-2); ctx.lineTo(-10,-13);
+  ctx.moveTo(-2,-4); ctx.lineTo(-4,-16);
+  ctx.moveTo(4,-4);  ctx.lineTo(6,-16);
+  ctx.moveTo(8,-2);  ctx.lineTo(11,-13);
+  ctx.stroke();
+
+  // 꼬리
+  ctx.beginPath(); ctx.moveTo(12,2); ctx.quadraticCurveTo(22,0,19,-8); ctx.stroke();
+
+  // 배(밝은색) 몸통
+  ctx.beginPath(); ctx.ellipse(0,1,12,9,0,0,Math.PI*2);
+  ctx.fillStyle = '#fff1e2'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = OUTLINE; ctx.stroke();
+
+  // 머리(옆으로)
+  ctx.beginPath(); ctx.arc(-13,3,9,0,Math.PI*2);
+  ctx.fillStyle = FUR; ctx.fill(); ctx.stroke();
+  // 귀
+  ctx.fillStyle = FUR;
+  ctx.beginPath(); ctx.moveTo(-20,-2); ctx.lineTo(-22,-11); ctx.lineTo(-15,-6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-10,-4); ctx.lineTo(-9,-13); ctx.lineTo(-5,-6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // X자 눈
+  ctx.strokeStyle = EYE; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-17,0); ctx.lineTo(-14,3); ctx.moveTo(-14,0); ctx.lineTo(-17,3);
+  ctx.moveTo(-12,0); ctx.lineTo(-9,3);  ctx.moveTo(-9,0); ctx.lineTo(-12,3);
+  ctx.stroke();
+  // 혀
+  ctx.fillStyle = NOSE; ctx.beginPath(); ctx.ellipse(-20,5,2,3,0,0,Math.PI*2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawPlayer(){
+  if (player.dead){ drawDeadCat(); return; }
+  let px = Math.round(player.x - cam.x);
+  let py = Math.round(player.y - cam.y);
+  // 할퀼 때 살짝 앞으로 기울이기
+  if (attack.active){
+    const k = Math.sin((attack.t/attack.dur)*Math.PI) * 4;
+    if (attack.dir==='left') px -= k;
+    else if (attack.dir==='right') px += k;
+    else if (attack.dir==='up') py -= k;
+    else py += k;
+    px = Math.round(px); py = Math.round(py);
+  }
+  const t  = player.step;
+  const moving = player.moving;
+  const now = performance.now();
+
+  // 걸을 땐 통통 튀고, 멈춰 있을 땐 숨쉬듯 살짝
+  const bob = moving ? Math.abs(Math.sin(t)) * 3.5
+                     : Math.sin(now / 520) * 1.2;
+  const side = (player.dir === 'left') ? -1 : (player.dir === 'right') ? 1 : 0;
+  const facingUp = player.dir === 'up';
+
+  // 그림자
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 17, 13, 5, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  const cy = py - bob;          // 몸 중심
+  const hy = cy - 11;           // 머리 중심
+  const hr = 14;                // 머리 반지름
+
+  // ── 꼬리 (살랑살랑) ──
+  const wag = Math.sin((moving ? t * 1.1 : now / 380)) * 6;
+  const tx = px + (side >= 0 ? -10 : 10);
+  ctx.lineCap = 'round';
+  for (const [w, col] of [[7, OUTLINE], [4, FUR]]) {
+    ctx.lineWidth = w; ctx.strokeStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(tx, cy + 8);
+    ctx.quadraticCurveTo(tx - (side>=0?1:-1)*14, cy + 2 + wag,
+                         tx - (side>=0?1:-1)*12, cy - 6 + wag);
+    ctx.stroke();
+  }
+
+  // ── 발 ──
+  function foot(dx, phase){
+    const off = moving ? Math.max(0, Math.sin(t + phase)) * 3 : 0;
+    ctx.beginPath();
+    ctx.ellipse(px + dx, cy + 12 - off, 4.5, 3.4, 0, 0, Math.PI*2);
+    ink(FUR);
+  }
+  foot(-5, 0); foot(5, Math.PI);
+
+  // ── 몸 ──
+  ctx.beginPath();
+  ctx.ellipse(px, cy + 4, 10.5, 10, 0, 0, Math.PI*2);
+  ink(FUR);
+  // 배 쪽 밝은 부분
+  ctx.fillStyle = '#fff7ee';
+  ctx.beginPath();
+  ctx.ellipse(px, cy + 6, 5.5, 6, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // ── 귀 ──
+  function ear(dx){
+    ctx.beginPath();
+    ctx.moveTo(px + dx - 7, hy - 7);
+    ctx.lineTo(px + dx,     hy - 20);
+    ctx.lineTo(px + dx + 7, hy - 7);
+    ctx.closePath();
+    ink(FUR);
+    ctx.fillStyle = EAR_IN;
+    ctx.beginPath();
+    ctx.moveTo(px + dx - 3, hy - 9);
+    ctx.lineTo(px + dx,     hy - 16);
+    ctx.lineTo(px + dx + 3, hy - 9);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ear(-8); ear(8);
+
+  // 피격 직후 빨갛게 번쩍
+  if (player.iframe > 0 && Math.floor(player.iframe * 16) % 2 === 0){
+    ctx.fillStyle = 'rgba(220,40,40,0.35)';
+    ctx.beginPath();
+    ctx.arc(px, cy, 20, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // ── 머리 ──
+  ctx.beginPath();
+  ctx.arc(px, hy, hr, 0, Math.PI*2);
+  ink(FUR);
+
+  // 피 흘리는 상처(한 번 물린 뒤)
+  if (player.bleeding){
+    ctx.strokeStyle = '#c81e2e'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px - 9, hy - 6); ctx.lineTo(px - 4, hy - 2);
+    ctx.moveTo(px - 8, hy - 2); ctx.lineTo(px - 3, hy - 5);
+    ctx.stroke();
+    ctx.fillStyle = '#c81e2e';
+    ctx.beginPath(); ctx.arc(px - 6, hy + 1, 1.6, 0, Math.PI*2); ctx.fill();      // 핏방울
+    ctx.beginPath(); ctx.ellipse(px - 6, hy + 5, 1.3, 2.2, 0, 0, Math.PI*2); ctx.fill();
+    // 몸통에도 살짝
+    ctx.beginPath(); ctx.arc(px + 5, cy + 3, 1.4, 0, Math.PI*2); ctx.fill();
+  }
+
+  if (facingUp){
+    // 뒤통수: 얼굴 없음, 등에 줄무늬 살짝
+    ctx.fillStyle = FUR_SH;
+    ctx.beginPath(); ctx.ellipse(px, hy - 2, 4, 6, 0, 0, Math.PI*2); ctx.fill();
+    return;
+  }
+
+  const ex = side * 3;   // 옆을 볼 때 얼굴 요소 이동
+
+  // 볼터치
+  ctx.fillStyle = CHEEK;
+  ctx.beginPath(); ctx.ellipse(px - 7 + ex, hy + 3, 3, 2.2, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(px + 7 + ex, hy + 3, 3, 2.2, 0, 0, Math.PI*2); ctx.fill();
+
+  // 눈 (깜빡임)
+  const blink = (Math.floor(now / 2600) % 1 === 0) && (now % 2600 < 130);
+  if (blink){
+    ctx.strokeStyle = EYE; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(px - 7 + ex, hy - 1); ctx.lineTo(px - 3 + ex, hy - 1);
+    ctx.moveTo(px + 3 + ex, hy - 1); ctx.lineTo(px + 7 + ex, hy - 1); ctx.stroke();
+  } else {
+    bigEye(px - 5 + ex, hy - 1);
+    bigEye(px + 5 + ex, hy - 1);
+  }
+
+  // 코
+  ctx.fillStyle = NOSE;
+  ctx.beginPath();
+  ctx.moveTo(px - 2 + ex, hy + 4);
+  ctx.lineTo(px + 2 + ex, hy + 4);
+  ctx.lineTo(px + ex,     hy + 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // 입 (ω 모양)
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(px + ex, hy + 6);
+  ctx.quadraticCurveTo(px - 2 + ex, hy + 8.5, px - 4 + ex, hy + 6.5);
+  ctx.moveTo(px + ex, hy + 6);
+  ctx.quadraticCurveTo(px + 2 + ex, hy + 8.5, px + 4 + ex, hy + 6.5);
+  ctx.stroke();
+
+  // 수염
+  ctx.strokeStyle = 'rgba(120,95,100,0.6)'; ctx.lineWidth = 1;
+  for (const s of [-1, 1]){
+    ctx.beginPath();
+    ctx.moveTo(px + s*8 + ex, hy + 3); ctx.lineTo(px + s*15 + ex, hy + 1.5);
+    ctx.moveTo(px + s*8 + ex, hy + 5); ctx.lineTo(px + s*15 + ex, hy + 5);
+    ctx.stroke();
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// ── 메인 루프 ──────────────────────────────────────────────
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); // 큰 끊김 방지
+  last = now;
+
+  update(dt);
+  updateCamera();
+  draw();
+
+  coordsEl.textContent =
+    `위치 — x: ${Math.round(player.x)}, y: ${Math.round(player.y)}`;
+  caughtEl.textContent = `잡은 쥐 — ${caught} / ${WIN_TARGET}`;
+  heartsEl.textContent = '❤️'.repeat(Math.max(0, player.hp)) +
+                         '🖤'.repeat(Math.max(0, player.maxHp - player.hp));
+
+  requestAnimationFrame(loop);
+}
+
+// ── 모바일 터치 컨트롤 ─────────────────────────────────────
+if (navigator.maxTouchPoints > 0 || 'ontouchstart' in window) {
+  document.body.classList.add('touch');
+}
+
+const joyEl = document.getElementById('joystick');
+const stickEl = document.getElementById('stick');
+const clawBtn = document.getElementById('claw-btn');
+const JOY_MAX = 46;     // 스틱 최대 이동 거리(px)
+let joyId = null;
+
+function joyUpdate(e){
+  const rect = joyEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const d = Math.hypot(dx, dy);
+  const nx = d ? dx / d : 0, ny = d ? dy / d : 0;
+  const clamp = Math.min(d, JOY_MAX);
+  stickEl.style.transform = `translate(${nx*clamp}px, ${ny*clamp}px)`;
+  if (d < 8) { touchMove.active = false; touchMove.x = 0; touchMove.y = 0; }
+  else { touchMove.active = true; touchMove.x = nx; touchMove.y = ny; }
+}
+function joyStart(e){
+  e.preventDefault();
+  joyId = e.pointerId;
+  joyEl.setPointerCapture(e.pointerId);
+  joyUpdate(e);
+}
+function joyMove(e){
+  if (e.pointerId !== joyId) return;
+  e.preventDefault();
+  joyUpdate(e);
+}
+function joyEnd(e){
+  if (e.pointerId !== joyId) return;
+  joyId = null;
+  stickEl.style.transform = 'translate(0,0)';
+  touchMove.active = false; touchMove.x = 0; touchMove.y = 0;
+}
+if (joyEl){
+  joyEl.addEventListener('pointerdown', joyStart);
+  joyEl.addEventListener('pointermove', joyMove);
+  joyEl.addEventListener('pointerup', joyEnd);
+  joyEl.addEventListener('pointercancel', joyEnd);
+}
+if (clawBtn){
+  clawBtn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (gameOver) { resetGame(); return; }   // 게임 종료 화면에선 다시 시작
+    attackHeld = true; startAttack();
+  });
+  const release = () => { attackHeld = false; };
+  clawBtn.addEventListener('pointerup', release);
+  clawBtn.addEventListener('pointercancel', release);
+  clawBtn.addEventListener('pointerleave', release);
+}
+
+// ── 리사이즈 대응 ──────────────────────────────────────────
+// 모바일에서는 캔버스 내부 해상도를 2배로 키워, 같은 화면에 맵이
+// 두 배 넓게 보이도록 함(줌 아웃 효과). 카메라/충돌 계산은 그대로.
+function isMobileView(){
+  return (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+      || Math.min(window.innerWidth, window.innerHeight) < 640;
+}
+function resize() {
+  const scale = isMobileView() ? 2 : 1;
+  canvas.width = Math.round(window.innerWidth * scale);
+  canvas.height = Math.round(window.innerHeight * scale);
+}
+addEventListener('resize', resize);
+addEventListener('orientationchange', resize);
+resize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
